@@ -1,14 +1,18 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
+	"encoding/json"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log"
 	"math/big"
+	"net/http"
 	"net/smtp"
 	"net/url"
 	"strconv"
@@ -81,10 +85,27 @@ type SMTPConfig struct {
 	UseTLS   bool
 }
 
+type WorkerHTTPConfig struct {
+	APIURL   string
+	Token    string
+	FromName string
+}
+
+type workerHTTPSendMailRequest struct {
+	Token    string `json:"token"`
+	FromName string `json:"from_name"`
+	ToMail   string `json:"to_mail"`
+	ToName   string `json:"to_name"`
+	Subject  string `json:"subject"`
+	Content  string `json:"content"`
+	IsHTML   bool   `json:"is_html"`
+}
+
 // EmailService 邮件服务
 type EmailService struct {
 	settingRepo SettingRepository
 	cache       EmailCache
+	httpClient  *http.Client
 }
 
 // NewEmailService 创建邮件服务实例
@@ -92,7 +113,41 @@ func NewEmailService(settingRepo SettingRepository, cache EmailCache) *EmailServ
 	return &EmailService{
 		settingRepo: settingRepo,
 		cache:       cache,
+		httpClient:  &http.Client{Timeout: 15 * time.Second},
 	}
+}
+
+func (s *EmailService) GetEmailProviderConfig(ctx context.Context) (EmailProvider, *WorkerHTTPConfig, error) {
+	keys := []string{
+		SettingKeyEmailProvider,
+		SettingKeyWorkerHTTPAPIURL,
+		SettingKeyWorkerHTTPToken,
+		SettingKeyWorkerHTTPFromName,
+	}
+
+	settings, err := s.settingRepo.GetMultiple(ctx, keys)
+	if err != nil {
+		return "", nil, fmt.Errorf("get email provider settings: %w", err)
+	}
+
+	provider := EmailProvider(strings.TrimSpace(settings[SettingKeyEmailProvider]))
+	if provider == "" {
+		provider = EmailProviderSMTP
+	}
+	if provider != EmailProviderWorkerHTTP {
+		return provider, nil, nil
+	}
+
+	cfg := &WorkerHTTPConfig{
+		APIURL:   strings.TrimSpace(settings[SettingKeyWorkerHTTPAPIURL]),
+		Token:    strings.TrimSpace(settings[SettingKeyWorkerHTTPToken]),
+		FromName: strings.TrimSpace(settings[SettingKeyWorkerHTTPFromName]),
+	}
+	if cfg.APIURL == "" || cfg.Token == "" {
+		return provider, nil, ErrEmailNotConfigured
+	}
+
+	return provider, cfg, nil
 }
 
 // GetSMTPConfig 从数据库获取SMTP配置
@@ -139,11 +194,63 @@ func (s *EmailService) GetSMTPConfig(ctx context.Context) (*SMTPConfig, error) {
 
 // SendEmail 发送邮件（使用数据库中保存的配置）
 func (s *EmailService) SendEmail(ctx context.Context, to, subject, body string) error {
+	provider, workerCfg, err := s.GetEmailProviderConfig(ctx)
+	if err != nil && provider == EmailProviderWorkerHTTP {
+		return err
+	}
+	if provider == EmailProviderWorkerHTTP {
+		return s.sendEmailWithWorkerHTTP(ctx, workerCfg, to, subject, body, true)
+	}
+
 	config, err := s.GetSMTPConfig(ctx)
 	if err != nil {
 		return err
 	}
 	return s.SendEmailWithConfig(config, to, subject, body)
+}
+
+func (s *EmailService) sendEmailWithWorkerHTTP(ctx context.Context, config *WorkerHTTPConfig, to, subject, body string, isHTML bool) error {
+	if config == nil || strings.TrimSpace(config.APIURL) == "" || strings.TrimSpace(config.Token) == "" {
+		return ErrEmailNotConfigured
+	}
+
+	reqBody := workerHTTPSendMailRequest{
+		Token:    config.Token,
+		FromName: config.FromName,
+		ToMail:   to,
+		ToName:   "",
+		Subject:  subject,
+		Content:  body,
+		IsHTML:   isHTML,
+	}
+
+	raw, err := json.Marshal(reqBody)
+	if err != nil {
+		return fmt.Errorf("marshal worker http payload: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, config.APIURL, bytes.NewReader(raw))
+	if err != nil {
+		return fmt.Errorf("build worker http request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("worker http send: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	msg := strings.TrimSpace(string(bodyBytes))
+	if msg == "" {
+		msg = resp.Status
+	}
+	return fmt.Errorf("worker http send failed: %s", msg)
 }
 
 // SendEmailWithConfig 使用指定配置发送邮件

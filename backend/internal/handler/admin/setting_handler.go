@@ -91,6 +91,10 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		SMTPFrom:                             settings.SMTPFrom,
 		SMTPFromName:                         settings.SMTPFromName,
 		SMTPUseTLS:                           settings.SMTPUseTLS,
+		EmailProvider:                        string(settings.EmailProvider),
+		WorkerHTTPAPIURL:                     settings.WorkerHTTPAPIURL,
+		WorkerHTTPTokenConfigured:            settings.WorkerHTTPTokenConfigured,
+		WorkerHTTPFromName:                   settings.WorkerHTTPFromName,
 		TurnstileEnabled:                     settings.TurnstileEnabled,
 		TurnstileSiteKey:                     settings.TurnstileSiteKey,
 		TurnstileSecretKeyConfigured:         settings.TurnstileSecretKeyConfigured,
@@ -154,6 +158,10 @@ type UpdateSettingsRequest struct {
 	SMTPFrom     string `json:"smtp_from_email"`
 	SMTPFromName string `json:"smtp_from_name"`
 	SMTPUseTLS   bool   `json:"smtp_use_tls"`
+	EmailProvider    string `json:"email_provider"`
+	WorkerHTTPAPIURL string `json:"worker_http_api_url"`
+	WorkerHTTPToken  string `json:"worker_http_token"`
+	WorkerHTTPFromName string `json:"worker_http_from_name"`
 
 	// Cloudflare Turnstile 设置
 	TurnstileEnabled   bool   `json:"turnstile_enabled"`
@@ -244,6 +252,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	req.SMTPPassword = strings.TrimSpace(req.SMTPPassword)
 	req.SMTPFrom = strings.TrimSpace(req.SMTPFrom)
 	req.SMTPFromName = strings.TrimSpace(req.SMTPFromName)
+	req.EmailProvider = strings.TrimSpace(req.EmailProvider)
+	req.WorkerHTTPAPIURL = strings.TrimSpace(req.WorkerHTTPAPIURL)
+	req.WorkerHTTPToken = strings.TrimSpace(req.WorkerHTTPToken)
+	req.WorkerHTTPFromName = strings.TrimSpace(req.WorkerHTTPFromName)
 	if req.SMTPPort <= 0 {
 		req.SMTPPort = 587
 	}
@@ -258,6 +270,32 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		req.SMTPFrom = previousSettings.SMTPFrom
 		req.SMTPFromName = previousSettings.SMTPFromName
 		req.SMTPUseTLS = previousSettings.SMTPUseTLS
+	}
+
+	// Worker HTTP 配置保护：避免旧前端或空表单覆盖已保存配置
+	if req.EmailProvider == "" && previousSettings.EmailProvider != "" {
+		req.EmailProvider = string(previousSettings.EmailProvider)
+	}
+	if req.WorkerHTTPAPIURL == "" && previousSettings.WorkerHTTPAPIURL != "" {
+		req.WorkerHTTPAPIURL = previousSettings.WorkerHTTPAPIURL
+	}
+	if req.WorkerHTTPFromName == "" && previousSettings.WorkerHTTPFromName != "" {
+		req.WorkerHTTPFromName = previousSettings.WorkerHTTPFromName
+	}
+
+	if req.EmailProvider == string(service.EmailProviderWorkerHTTP) {
+		if req.WorkerHTTPAPIURL == "" {
+			response.BadRequest(c, "Worker HTTP API URL is required when email_provider=worker_http")
+			return
+		}
+		if err := config.ValidateAbsoluteHTTPURL(req.WorkerHTTPAPIURL); err != nil {
+			response.BadRequest(c, "Worker HTTP API URL must be an absolute http(s) URL")
+			return
+		}
+		if req.WorkerHTTPToken == "" && previousSettings.WorkerHTTPToken == "" {
+			response.BadRequest(c, "Worker HTTP token is required when email_provider=worker_http")
+			return
+		}
 	}
 
 	// Turnstile 参数验证
@@ -549,6 +587,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SMTPFrom:                         req.SMTPFrom,
 		SMTPFromName:                     req.SMTPFromName,
 		SMTPUseTLS:                       req.SMTPUseTLS,
+		EmailProvider:                    service.EmailProvider(req.EmailProvider),
+		WorkerHTTPAPIURL:                 req.WorkerHTTPAPIURL,
+		WorkerHTTPToken:                  req.WorkerHTTPToken,
+		WorkerHTTPFromName:               req.WorkerHTTPFromName,
 		TurnstileEnabled:                 req.TurnstileEnabled,
 		TurnstileSiteKey:                 req.TurnstileSiteKey,
 		TurnstileSecretKey:               req.TurnstileSecretKey,

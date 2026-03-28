@@ -455,6 +455,16 @@ func (s *SettingService) UpdateSettings(ctx context.Context, settings *SystemSet
 	updates[SettingKeySMTPFrom] = settings.SMTPFrom
 	updates[SettingKeySMTPFromName] = settings.SMTPFromName
 	updates[SettingKeySMTPUseTLS] = strconv.FormatBool(settings.SMTPUseTLS)
+	provider := settings.EmailProvider
+	if provider == "" {
+		provider = EmailProviderSMTP
+	}
+	updates[SettingKeyEmailProvider] = string(provider)
+	updates[SettingKeyWorkerHTTPAPIURL] = strings.TrimSpace(settings.WorkerHTTPAPIURL)
+	if settings.WorkerHTTPToken != "" {
+		updates[SettingKeyWorkerHTTPToken] = settings.WorkerHTTPToken
+	}
+	updates[SettingKeyWorkerHTTPFromName] = strings.TrimSpace(settings.WorkerHTTPFromName)
 
 	// Cloudflare Turnstile 设置（只有非空才更新密钥）
 	updates[SettingKeyTurnstileEnabled] = strconv.FormatBool(settings.TurnstileEnabled)
@@ -838,6 +848,9 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyDefaultSubscriptions:             "[]",
 		SettingKeySMTPPort:                         "587",
 		SettingKeySMTPUseTLS:                       "false",
+		SettingKeyEmailProvider:                    string(EmailProviderSMTP),
+		SettingKeyWorkerHTTPAPIURL:                 "",
+		SettingKeyWorkerHTTPFromName:               "",
 		// Model fallback defaults
 		SettingKeyEnableModelFallback:      "false",
 		SettingKeyFallbackModelAnthropic:   "claude-3-5-sonnet-20241022",
@@ -883,6 +896,10 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		SMTPFromName:                     settings[SettingKeySMTPFromName],
 		SMTPUseTLS:                       settings[SettingKeySMTPUseTLS] == "true",
 		SMTPPasswordConfigured:           settings[SettingKeySMTPPassword] != "",
+		EmailProvider:                    EmailProvider(s.getStringOrDefault(settings, SettingKeyEmailProvider, string(EmailProviderSMTP))),
+		WorkerHTTPAPIURL:                 strings.TrimSpace(settings[SettingKeyWorkerHTTPAPIURL]),
+		WorkerHTTPTokenConfigured:        settings[SettingKeyWorkerHTTPToken] != "",
+		WorkerHTTPFromName:               strings.TrimSpace(settings[SettingKeyWorkerHTTPFromName]),
 		TurnstileEnabled:                 settings[SettingKeyTurnstileEnabled] == "true",
 		TurnstileSiteKey:                 settings[SettingKeyTurnstileSiteKey],
 		TurnstileSecretKeyConfigured:     settings[SettingKeyTurnstileSecretKey] != "",
@@ -925,6 +942,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 
 	// 敏感信息直接返回，方便测试连接时使用
 	result.SMTPPassword = settings[SettingKeySMTPPassword]
+	result.WorkerHTTPToken = settings[SettingKeyWorkerHTTPToken]
 	result.TurnstileSecretKey = settings[SettingKeyTurnstileSecretKey]
 
 	// LinuxDo Connect 设置：

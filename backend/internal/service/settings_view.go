@@ -1,5 +1,12 @@
 package service
 
+type EmailProvider string
+
+const (
+	EmailProviderSMTP       EmailProvider = "smtp"
+	EmailProviderWorkerHTTP EmailProvider = "worker_http"
+)
+
 type SystemSettings struct {
 	RegistrationEnabled              bool
 	EmailVerifyEnabled               bool
@@ -18,6 +25,11 @@ type SystemSettings struct {
 	SMTPFrom               string
 	SMTPFromName           string
 	SMTPUseTLS             bool
+	EmailProvider          EmailProvider
+	WorkerHTTPAPIURL       string
+	WorkerHTTPToken        string
+	WorkerHTTPTokenConfigured bool
+	WorkerHTTPFromName     string
 
 	TurnstileEnabled             bool
 	TurnstileSiteKey             string

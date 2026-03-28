@@ -202,3 +202,20 @@ func TestParseDefaultSubscriptions_NormalizesValues(t *testing.T) {
 		{GroupID: 12, ValidityDays: MaxValidityDays},
 	}, got)
 }
+
+func TestSettingService_UpdateSettings_PersistsWorkerHTTPEmailConfig(t *testing.T) {
+	repo := &settingUpdateRepoStub{}
+	svc := NewSettingService(repo, &config.Config{})
+
+	err := svc.UpdateSettings(context.Background(), &SystemSettings{
+		EmailProvider:       EmailProviderWorkerHTTP,
+		WorkerHTTPAPIURL:    "https://mailapi.7ontop.eu.cc/external/api/send_mail",
+		WorkerHTTPToken:     "worker-token",
+		WorkerHTTPFromName:  "Sub2API",
+	})
+	require.NoError(t, err)
+	require.Equal(t, string(EmailProviderWorkerHTTP), repo.updates[SettingKeyEmailProvider])
+	require.Equal(t, "https://mailapi.7ontop.eu.cc/external/api/send_mail", repo.updates[SettingKeyWorkerHTTPAPIURL])
+	require.Equal(t, "worker-token", repo.updates[SettingKeyWorkerHTTPToken])
+	require.Equal(t, "Sub2API", repo.updates[SettingKeyWorkerHTTPFromName])
+}

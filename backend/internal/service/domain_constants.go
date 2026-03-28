@@ -91,6 +91,10 @@ const (
 	SettingKeySMTPFrom     = "smtp_from"      // 发件人地址
 	SettingKeySMTPFromName = "smtp_from_name" // 发件人名称
 	SettingKeySMTPUseTLS   = "smtp_use_tls"   // 是否使用TLS
+	SettingKeyEmailProvider      = "email_provider"        // 邮件 provider 选择
+	SettingKeyWorkerHTTPAPIURL   = "worker_http_api_url"   // Worker HTTP 发信接口
+	SettingKeyWorkerHTTPToken    = "worker_http_token"     // Worker HTTP 固定 sender token
+	SettingKeyWorkerHTTPFromName = "worker_http_from_name" // Worker HTTP 发件人名称
 
 	// Cloudflare Turnstile 设置
 	SettingKeyTurnstileEnabled   = "turnstile_enabled"    // 是否启用 Turnstile 验证
